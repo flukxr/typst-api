@@ -73,6 +73,11 @@ integration on Windows, Linux and macOS) runs in `ci.yml` on every push to
 runs on Ubuntu with Node 22 and re-checks `lint`, `test`, `freeze:check`,
 `consumer:types`, `bench:check` and `pm:check` before `npm publish`.
 
+When GitHub finds no hosted runner for a `CI` or sweep job ("The job was not
+acquired by Runner", most often macOS arm64), `rerun-runner-failures.yml`
+reruns the failed jobs, up to three attempts. It reruns nothing if any failed
+job has another cause, so real failures stay red.
+
 ## Publish prerequisites (one-time)
 
 Trusted publishing can only be configured for a package that already exists,
