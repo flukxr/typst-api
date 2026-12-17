@@ -12,9 +12,13 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 
 import {
+  TypstAbortError,
   TypstCompilationError,
   TypstEvalError,
+  TypstLayoutError,
+  TypstLayoutUnavailableError,
   TypstQueryError,
+  TypstTimeoutError,
   compareExactStableVersions,
   createTypst,
   jsonInput,
@@ -1028,6 +1032,115 @@ test("real positional compile writes a file to a file", { skip }, async () => {
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+const layoutSkip = skip || (await missingLayoutAdapter());
+
+function layoutClient(options) {
+  return createTypst({
+    executable: real.executable,
+    layoutExecutable: process.env.TYPST_API_TEST_LAYOUT_EXECUTABLE,
+    ...options,
+  });
+}
+
+/** Why the layout tests cannot run, or false. */
+async function missingLayoutAdapter() {
+  try {
+    await (await layoutClient()).layoutAdapter();
+    return false;
+  } catch (error) {
+    // A named adapter that does not work is a failure
+    if (
+      process.env.TYPST_API_TEST_LAYOUT_EXECUTABLE ||
+      !(error instanceof TypstLayoutUnavailableError)
+    )
+      throw error;
+    return `${error.message} (set TYPST_API_TEST_LAYOUT_EXECUTABLE)`;
+  }
+}
+
+test(
+  "real layout reports every kind of item",
+  { skip: layoutSkip },
+  async () => {
+    const directory = temporaryDirectory();
+    try {
+      const typst = await layoutClient();
+      const svg =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>';
+      const { layout, warnings } = await typst.layout(
+        source(`#set page(width: 200pt, height: 100pt, margin: 10pt)
+= Title
+Some *bold* $bold(x)$ #link("https://example.com")[link]
+#rect(width: 30pt, height: 5pt)
+#image(bytes(${JSON.stringify(svg)}), width: 9pt)`),
+        { env: { TYPSCOPE_FONTS_DIR: directory }, ignoreSystemFonts: true },
+      );
+      assert.deepEqual(warnings, []);
+      assert.equal(layout.typst, (await typst.version()).stableVersion);
+      assert.equal(layout.pages.length, 1);
+      const [page] = layout.pages;
+      assert.deepEqual([page.width, page.height], [200, 100]);
+      const of = (kind) => page.items.filter((item) => item.t === kind);
+      const bold = of("text").find((item) => item.text === "bold");
+      assert.equal(bold.weight, 700);
+      assert.equal(bold.font, "Libertinus Serif");
+      assert.equal(of("shape")[0].kind, "rect");
+      assert.equal(of("image")[0].w, 9);
+      assert.equal(of("link")[0].to.url, "https://example.com");
+      const heading = of("start").find((item) => item.elem === "heading");
+      assert.equal(heading.fields.level, 1);
+      assert.ok(of("end").some((item) => item.id === heading.id));
+      const equation = of("start").find((item) => item.elem === "equation");
+      assert.equal(equation.math.elem, "styled");
+      assert.equal(equation.math.fields.bold, true);
+      for (const font of layout.fonts)
+        assert.ok(existsSync(join(directory, font.file)), font.family);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+test("real layout failures are typed", { skip: layoutSkip }, async () => {
+  const typst = await layoutClient();
+  await assert.rejects(typst.layout(source("#unknown")), (error) => {
+    assert.ok(error instanceof TypstLayoutError);
+    assert.equal(error.errors[0].message, "unknown variable: unknown");
+    return true;
+  });
+  await assert.rejects(
+    typst.layout(source("= Slow"), { timeoutMs: 1 }),
+    TypstTimeoutError,
+  );
+  const controller = new AbortController();
+  const aborted = typst.layout(source("#for i in range(100000) [a #i ]"), {
+    signal: controller.signal,
+  });
+  setTimeout(() => controller.abort(), 200);
+  await assert.rejects(aborted, TypstAbortError);
+});
+
+test(
+  "real layout sees the environment compile sees",
+  { skip: layoutSkip },
+  async () => {
+    const directory = temporaryDirectory();
+    try {
+      mkdirSync(join(directory, "chapters"));
+      writeFileSync(join(directory, "shared.typ"), "Shared");
+      const input = join(directory, "chapters", "main.typ");
+      writeFileSync(input, '#include "/shared.typ"');
+      const typst = await layoutClient({ env: { TYPST_ROOT: directory } });
+      await typst.compile(input, join(directory, "main.pdf"));
+      const { layout } = await typst.layout(input);
+      const texts = layout.pages[0].items.filter((item) => item.t === "text");
+      assert.equal(texts[0].text, "Shared");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+);
 
 test(
   "real module-level functions use the configured shared client",

@@ -545,3 +545,22 @@ and the README. The following decisions were accepted on 2026-08-08.
   still work (`--make-deps` from 0.14.0, verified on the binaries). Behavior
   boundaries that the help cannot show (stdin sources from 0.11.0, stdout
   images and page templates from 0.12.0) stay in code, backed by probes.
+
+## 1.1.0 — Page layout through an adapter
+
+- The CLI exposes no laid-out document; `query`, `eval` and the tagged PDF
+  each lose part of it (text built by `context` or `show` rules, fonts,
+  colours). `layout()` therefore runs a separate adapter that links the
+  Typst crates and prints the `PagedDocument` as JSON. The compiler and the
+  adapter stay separate executables, so this package still never builds or
+  downloads anything, and `run(args)` is untouched.
+- An adapter embeds one Typst release. It is used only when its `--version`
+  reports exactly the compiler's stable version: Typst's layout API changes
+  between releases, and a layout from another release would silently
+  disagree with the compiler's output. No ranges, no prereleases.
+- The output format has its own version (`format: 1`), independent of the
+  adapter and Typst versions. Additive fields keep the format; removing or
+  changing a field raises it, and this package reads only formats it knows.
+- A missing or unusable adapter is `TypstLayoutUnavailableError` with a
+  `reason`, distinct from document errors, so callers can fall back without
+  string matching. Only a successful resolution is cached.

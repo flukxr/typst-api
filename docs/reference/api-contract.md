@@ -926,6 +926,78 @@ const headings = await typst.eval("query(heading)", {
 });
 ```
 
+## Layout
+
+```ts
+export interface LayoutOptions
+  extends Omit<RunOptions, "stdin" | "stdio">, TypstWorldOptions {}
+
+export interface LayoutAdapterInfo {
+  executable: string;
+  source: "explicit" | "package";
+  typstVersion: ExactTypstVersion; // equal to the compiler's
+  adapterVersion: string;
+  format: 1;
+}
+
+export interface LayoutResult {
+  layout: TypstLayout; // { format: 1, typst, adapter, warnings, pages }
+  raw: string;
+  warnings: readonly TypstLayoutDiagnostic[];
+  process: TypstProcessResult;
+  compilerVersion: string;
+  adapter: LayoutAdapterInfo;
+}
+```
+
+`layout(input, options?)` returns the laid-out pages: text runs (`t:
+"text"`, baseline position, advance width, size, font family, weight,
+style, fill, language), shapes, images, links, and `start`/`end` markers
+around the output of every element Typst can locate, with its resolved
+fields and, for an `equation`, its whole body in `math`. Lengths are in points from the page's top left corner. The full
+format is specified by the adapter (`FORMAT.md` in `typscope`); items of
+an unknown `t` may appear and must be skipped.
+
+The Typst CLI cannot report this, so `layout()` runs a layout adapter: a
+separate executable that links exactly one Typst release and takes the same
+world flags as `typst compile`. `layoutAdapter()` resolves it once per
+client:
+
+1. `layoutExecutable` from `createTypst`, resolved against the client `cwd`;
+   otherwise
+2. the `@flukxr/typscope` package, which exports `adapterPath` and
+   `typstVersion`.
+
+The adapter's `--version` prints `{ format, typst, adapter }`. It is used
+only when `typst` equals the compiler's exact stable version and `format` is
+`1`; a prerelease compiler never matches. Otherwise
+`TypstLayoutUnavailableError` is thrown with a `reason`:
+
+| `reason`           | Meaning                                                    |
+| ------------------ | ---------------------------------------------------------- |
+| `not-installed`    | no `layoutExecutable` and no `@flukxr/typscope`            |
+| `probe`            | the adapter could not be started or its `--version` is bad |
+| `version-mismatch` | the adapter embeds another Typst release                   |
+| `format`           | the adapter writes a format this release cannot read       |
+| `integrity`        | the package declares another release than its adapter      |
+
+A failed resolution is not cached, so an adapter installed later is found.
+A document that does not compile throws `TypstLayoutError` with the
+adapter's `errors`; any other unsuccessful exit throws `TypstLayoutError`
+with the raw process; output that is not a format 1 layout throws
+`TypstLayoutParseError` with `rawOutput`. A timeout or an abort throws
+`TypstTimeoutError` or `TypstAbortError`, as everywhere else. Staged sources
+are removed in every case.
+
+```ts
+try {
+  const { layout } = await typst.layout(source("= Hello"));
+} catch (error) {
+  if (!(error instanceof TypstLayoutUnavailableError)) throw error;
+  // fall back to query()/eval()
+}
+```
+
 ## Watch
 
 ```ts
@@ -1490,6 +1562,9 @@ change meaning. The full set:
 | `ERR_TYPST_COMPLETIONS`                 | `TypstCompletionsError`              |
 | `ERR_TYPST_EVAL`                        | `TypstEvalError`                     |
 | `ERR_TYPST_EVAL_PARSE`                  | `TypstEvalParseError`                |
+| `ERR_TYPST_LAYOUT`                      | `TypstLayoutError`                   |
+| `ERR_TYPST_LAYOUT_PARSE`                | `TypstLayoutParseError`              |
+| `ERR_TYPST_LAYOUT_UNAVAILABLE`          | `TypstLayoutUnavailableError`        |
 | `ERR_TYPST_QUERY`                       | `TypstQueryError`                    |
 | `ERR_TYPST_QUERY_PARSE`                 | `TypstQueryParseError`               |
 | `ERR_TYPST_WATCH`                       | `TypstWatchError`                    |

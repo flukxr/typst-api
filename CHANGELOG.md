@@ -7,6 +7,20 @@ separate compatibility checkpoints.
 
 ## [Unreleased]
 
+### Added
+
+- `layout(input, options?)` returns the pages Typst laid out: positioned
+  text runs with font, weight, style and colour, shapes, images, links, and
+  where each element (heading, paragraph, list item, ...) begins and ends,
+  with its resolved fields. The compiler CLI cannot report this, so the call
+  runs a separate layout adapter that embeds exactly the client's Typst
+  release; `layoutAdapter()` resolves it, and the new `layoutExecutable`
+  client option points at one. Without a matching adapter both calls throw
+  `TypstLayoutUnavailableError`, which callers can catch to fall back. The
+  adapter's output format is versioned (format 1); `TypstLayoutError` and
+  `TypstLayoutParseError` report its failures. Nothing changes for code that
+  does not call `layout()`.
+
 ## [1.0.1] - 2026-11-22
 
 ### Fixed

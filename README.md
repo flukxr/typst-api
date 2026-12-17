@@ -166,6 +166,29 @@ names type-check as well.
 await typst.compile("main.typ", "out.pdf", { extraArgs: ["--new-flag"] });
 ```
 
+### Page layout
+
+`layout()` returns what Typst put on each page: text runs with their
+position, font, weight and colour, shapes, images, links, and where every
+heading, paragraph or list item begins and ends. The CLI cannot report this,
+so it comes from a separate layout adapter, [typscope](https://github.com/flukxr/typscope),
+built for exactly the client's Typst release:
+
+```sh
+npm install @flukxr/typscope
+```
+
+Without it `layout()` throws `TypstLayoutUnavailableError`, which you can
+catch to fall back.
+
+```js
+const typst = await createTypst();
+const { layout } = await typst.layout("main.typ");
+for (const item of layout.pages[0].items) {
+  if (item.t === "text") console.log(item.text, item.font, item.fill);
+}
+```
+
 ### Watching
 
 ```js

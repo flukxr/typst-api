@@ -52,6 +52,9 @@ export type TypstErrorCode =
   | "ERR_TYPST_INIT_CONFLICT"
   | "ERR_TYPST_INVALID_ARGUMENT"
   | "ERR_TYPST_INVALID_VERSION"
+  | "ERR_TYPST_LAYOUT"
+  | "ERR_TYPST_LAYOUT_PARSE"
+  | "ERR_TYPST_LAYOUT_UNAVAILABLE"
   | "ERR_TYPST_QUERY"
   | "ERR_TYPST_QUERY_PARSE"
   | "ERR_TYPST_SPAWN"
@@ -354,6 +357,96 @@ export class TypstQueryError extends TypstProcessError {
 } /** The query command produced output that could not be decoded as JSON. */
 export class TypstQueryParseError extends TypstQueryError {
   override readonly code = "ERR_TYPST_QUERY_PARSE";
+  readonly rawOutput: string;
+
+  constructor(
+    message: string,
+    process: TypstProcessResult,
+    compilerVersion: string,
+    options?: ErrorOptions & { readonly rawOutput?: string },
+  ) {
+    super(message, process, compilerVersion, options);
+    this.rawOutput = options?.rawOutput ?? "";
+  }
+}
+
+/** Why `layout` cannot run against the client's compiler. */
+export type TypstLayoutUnavailableReason =
+  /** No adapter is configured and `@flukxr/typscope` is not installed. */
+  | "not-installed"
+  /** The adapter could not be run, or its `--version` was not understood. */
+  | "probe"
+  /** The adapter embeds another Typst release than the client's compiler. */
+  | "version-mismatch"
+  /** The adapter writes an output format this release cannot read. */
+  | "format"
+  /** The adapter package declares another Typst release than its binary reports. */
+  | "integrity";
+
+/** What is known of a layout adapter that was found but cannot be used. */
+export interface TypstLayoutAdapterEvidence {
+  readonly executable: string;
+  readonly typstVersion?: string;
+  readonly adapterVersion?: string;
+  readonly format?: number;
+  readonly probe?: TypstProcessResult;
+}
+
+/**
+ * `layout` needs an adapter built for exactly the client's Typst release,
+ * and none is available. Callers that can do without the layout catch this
+ * and fall back; it is never raised for a document error.
+ */
+export class TypstLayoutUnavailableError extends TypstError {
+  readonly reason: TypstLayoutUnavailableReason;
+  override readonly compilerVersion: string;
+  readonly adapter?: TypstLayoutAdapterEvidence;
+
+  constructor(
+    reason: TypstLayoutUnavailableReason,
+    message: string,
+    compilerVersion: string,
+    options?: ErrorOptions & { readonly adapter?: TypstLayoutAdapterEvidence },
+  ) {
+    super("ERR_TYPST_LAYOUT_UNAVAILABLE", message, options);
+    this.reason = reason;
+    this.compilerVersion = compilerVersion;
+    if (options?.adapter !== undefined) this.adapter = options.adapter;
+  }
+}
+
+/** A diagnostic the layout adapter reported. */
+export interface TypstLayoutDiagnostic {
+  readonly severity: "error" | "warning";
+  readonly message: string;
+  readonly hints: readonly string[];
+}
+
+/**
+ * The layout adapter exited unsuccessfully. When the document did not
+ * compile, `errors` holds the adapter's diagnostics.
+ */
+export class TypstLayoutError extends TypstProcessError {
+  override readonly compilerVersion: string;
+  readonly errors: readonly TypstLayoutDiagnostic[];
+
+  constructor(
+    message: string,
+    process: TypstProcessResult,
+    compilerVersion: string,
+    options?: ErrorOptions & {
+      readonly errors?: readonly TypstLayoutDiagnostic[];
+    },
+  ) {
+    super("ERR_TYPST_LAYOUT", message, process, options);
+    this.compilerVersion = compilerVersion;
+    this.errors = options?.errors ?? [];
+  }
+}
+
+/** The layout adapter's output could not be decoded. */
+export class TypstLayoutParseError extends TypstLayoutError {
+  override readonly code = "ERR_TYPST_LAYOUT_PARSE";
   readonly rawOutput: string;
 
   constructor(

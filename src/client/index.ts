@@ -26,6 +26,11 @@ import {
 } from "../commands/compile.js";
 import { completionsCommand } from "../commands/completions.js";
 import { evalCommand } from "../commands/eval.js";
+import {
+  layoutCommand,
+  resolveLayoutAdapter,
+  type LayoutContext,
+} from "../commands/layout.js";
 import { fontsCommand } from "../commands/fonts.js";
 import { infoCommand } from "../commands/info.js";
 import { initCommand } from "../commands/init.js";
@@ -74,6 +79,9 @@ import type {
   InfoResult,
   InitOptions,
   InitResult,
+  LayoutAdapterInfo,
+  LayoutOptions,
+  LayoutResult,
   QueryOneResult,
   QueryOptions,
   QueryResult,
@@ -162,6 +170,8 @@ class TypstClientImpl implements TypstClient {
   private capabilitiesPromise: Promise<TypstCapabilities> | undefined;
   private probedCapabilitiesPromise: Promise<TypstCapabilities> | undefined;
   private probePromise: Promise<TypstProcessResultLike> | undefined;
+  private readonly layoutExecutable: string | undefined;
+  private layoutAdapterPromise: Promise<LayoutAdapterInfo> | undefined;
 
   constructor(
     discovered: DiscoveredTypstExecutable,
@@ -178,6 +188,7 @@ class TypstClientImpl implements TypstClient {
     this.unknownVersionPolicy = options.unknownVersionPolicy ?? "reject";
     this.diagnostics = options.diagnostics;
     this.onLog = options.onLog;
+    this.layoutExecutable = options.layoutExecutable;
     this.defaults =
       options.defaults === undefined
         ? undefined
@@ -296,6 +307,15 @@ class TypstClientImpl implements TypstClient {
     options: RunOptions = {},
   ): Promise<TypstProcessResultLike> {
     validateRunOptionsObject(options);
+    return await this.runExecutable(this.executable, args, options);
+  }
+
+  /** Run `executable` with this client's environment, timing and logging. */
+  private async runExecutable(
+    executable: string,
+    args: readonly string[],
+    options: RunOptions,
+  ): Promise<TypstProcessResultLike> {
     const envMode = options.envMode ?? "merge";
 
     const env = applyEnvironment(this.baseEnvironment, options.env, envMode);
@@ -327,7 +347,46 @@ class TypstClientImpl implements TypstClient {
     };
 
     const argsSnapshot = Array.isArray(args) ? [...args] : args;
-    return await runProcess(this.executable, argsSnapshot, runOptions);
+    return await runProcess(executable, argsSnapshot, runOptions);
+  }
+
+  private layoutContext(): LayoutContext {
+    return {
+      cwd: this.cwd,
+      layoutExecutable: this.layoutExecutable,
+      version: () => this.version(),
+      runExecutable: (executable, args, options = {}) => {
+        validateRunOptionsObject(options);
+        return this.runExecutable(executable, args, options);
+      },
+    };
+  }
+
+  layoutAdapter(): Promise<LayoutAdapterInfo> {
+    if (this.layoutAdapterPromise !== undefined)
+      return this.layoutAdapterPromise;
+    const pending = resolveLayoutAdapter(this.layoutContext());
+    // A missing adapter may be installed later; only success is cached.
+    const handled = pending.catch((error: unknown) => {
+      if (this.layoutAdapterPromise === handled)
+        this.layoutAdapterPromise = undefined;
+      throw error;
+    });
+    this.layoutAdapterPromise = handled;
+    return handled;
+  }
+
+  async layout(
+    input: CompileInput,
+    options: LayoutOptions = {},
+  ): Promise<LayoutResult> {
+    validateRecord(options, "layout options");
+    const adapter = await this.layoutAdapter();
+    const { input: _input, ...merged } = this.withDefaults({
+      ...options,
+      input,
+    });
+    return await layoutCommand(this.layoutContext(), adapter, input, merged);
   }
 
   /**
@@ -792,6 +851,15 @@ export function validateCreateOptions(options: CreateTypstOptions): void {
   if (options.onLog !== undefined && typeof options.onLog !== "function") {
     throw new TypstInvalidArgumentError(
       "onLog must be a function when provided.",
+    );
+  }
+  if (
+    options.layoutExecutable !== undefined &&
+    (typeof options.layoutExecutable !== "string" ||
+      options.layoutExecutable.length === 0)
+  ) {
+    throw new TypstInvalidArgumentError(
+      "layoutExecutable must be a non-empty string when provided.",
     );
   }
   if (options.defaults !== undefined) {

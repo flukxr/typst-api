@@ -75,6 +75,7 @@
     "prepack": "npm run verify"
   },
   "devDependencies": {
+    "@flukxr/typscope": "^0.1.0",
     "@flukxr/typst-cli": "^0.15.1-npm.0",
     "@types/node": "20.19.43",
     "ajv": "8.20.0",

@@ -31,6 +31,9 @@ export {
   TypstInitConflictError,
   TypstInitError,
   TypstInvalidArgumentError,
+  TypstLayoutError,
+  TypstLayoutParseError,
+  TypstLayoutUnavailableError,
   TypstProcessError,
   TypstQueryError,
   TypstQueryParseError,
@@ -45,7 +48,13 @@ export {
   UnsupportedTypstFeatureError,
   UnsupportedTypstVersionError,
 } from "./core/errors.js";
-export type { ExecutableAttempt, TypstErrorCode } from "./core/errors.js";
+export type {
+  ExecutableAttempt,
+  TypstErrorCode,
+  TypstLayoutAdapterEvidence,
+  TypstLayoutDiagnostic,
+  TypstLayoutUnavailableReason,
+} from "./core/errors.js";
 export { runProcess } from "./core/process.js";
 export type {
   RunOptions,
@@ -129,6 +138,9 @@ export type {
   InfoResult,
   InitOptions,
   InitResult,
+  LayoutAdapterInfo,
+  LayoutOptions,
+  LayoutResult,
   QueryOneResult,
   QueryOptions,
   QueryResult,
@@ -144,6 +156,17 @@ export type {
   TypstDiagnosticHint,
   TypstDiagnosticSeverity,
   TypstDiagnosticSpan,
+  TypstLayout,
+  TypstLayoutEnd,
+  TypstLayoutFont,
+  TypstLayoutFormula,
+  TypstLayoutImage,
+  TypstLayoutItem,
+  TypstLayoutLink,
+  TypstLayoutPage,
+  TypstLayoutShape,
+  TypstLayoutStart,
+  TypstLayoutText,
   TypstSerializationFormat,
   TypstShell,
   TypstSupport,

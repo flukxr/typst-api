@@ -7,7 +7,7 @@ import type {
   RunOptions as ProcessRunOptions,
   TypstProcessResult,
 } from "../core/process.js";
-import type { TypstError } from "../core/errors.js";
+import type { TypstError, TypstLayoutDiagnostic } from "../core/errors.js";
 import type { TypstDiagnostic, TypstLogEvent } from "../core/diagnostics.js";
 
 export type {
@@ -103,6 +103,12 @@ export interface CreateTypstOptions {
    * the default; `inputs` objects are merged key by key.
    */
   readonly defaults?: TypstWorldOptions;
+  /**
+   * The layout adapter `layout` runs. Without it the client loads
+   * `@flukxr/typscope` when installed. Either way the adapter must embed
+   * exactly the client's Typst release.
+   */
+  readonly layoutExecutable?: string;
 }
 
 export type RunOptions = ProcessRunOptions;
@@ -694,6 +700,157 @@ export interface DiagnoseIssue {
   readonly message: string;
 }
 
+/** Options of `layout`: the document's world and how the adapter runs. */
+export interface LayoutOptions
+  extends Omit<RunOptions, "stdin" | "stdio">, TypstWorldOptions {}
+
+/** A layout adapter that can serve the client's compiler. */
+export interface LayoutAdapterInfo {
+  readonly executable: string;
+  readonly source: "explicit" | "package";
+  /** The exact Typst release the adapter embeds, equal to the compiler's. */
+  readonly typstVersion: ExactTypstVersion;
+  readonly adapterVersion: string;
+  /** Version of the output format the adapter writes. */
+  readonly format: 1;
+}
+
+/**
+ * The pages Typst laid out, as the adapter reports them (format 1). Lengths
+ * are in points; positions are from the page's top left corner.
+ */
+export interface TypstLayout {
+  readonly format: 1;
+  readonly typst: string;
+  readonly adapter: string;
+  readonly warnings: readonly TypstLayoutDiagnostic[];
+  readonly pages: readonly TypstLayoutPage[];
+  /** With `TYPSCOPE_FONTS_DIR` in `env`: the fonts written to that directory. */
+  readonly fonts?: readonly TypstLayoutFont[];
+}
+
+/** A font the text is set in; a variable font as it is by default. */
+export interface TypstLayoutFont {
+  readonly family: string;
+  /** 100–900. */
+  readonly weight: number;
+  readonly style: "normal" | "italic" | "oblique";
+  /** Name of the file in the directory. */
+  readonly file: string;
+  /** The font's place in the file, for a collection; 0 otherwise. */
+  readonly index: number;
+}
+
+export interface TypstLayoutPage {
+  readonly width: number;
+  readonly height: number;
+  /** In the order Typst laid them out. Unknown kinds may appear; skip them. */
+  readonly items: readonly TypstLayoutItem[];
+}
+
+export type TypstLayoutItem =
+  | TypstLayoutText
+  | TypstLayoutShape
+  | TypstLayoutImage
+  | TypstLayoutLink
+  | TypstLayoutStart
+  | TypstLayoutEnd;
+
+/** A run of shaped text; `y` is its baseline. */
+export interface TypstLayoutText {
+  readonly t: "text";
+  readonly x: number;
+  readonly y: number;
+  /** Advance width of the run, before any transform. */
+  readonly w: number;
+  /** Before any transform. */
+  readonly size: number;
+  readonly text: string;
+  readonly font: string;
+  /** 100–900; of a variable font any number between. */
+  readonly weight: number;
+  readonly style: "normal" | "italic" | "oblique";
+  /** `#rrggbb`, `#rrggbbaa`, `gradient` or `tiling`. */
+  readonly fill: string;
+  readonly lang: string;
+}
+
+/** A line, rectangle or curve, by its bounding box without stroke. */
+export interface TypstLayoutShape {
+  readonly t: "shape";
+  readonly kind: "line" | "rect" | "curve";
+  readonly x: number;
+  readonly y: number;
+  readonly x2: number;
+  readonly y2: number;
+  readonly fill: string | null;
+  readonly stroke: { readonly paint: string; readonly width: number } | null;
+}
+
+export interface TypstLayoutImage {
+  readonly t: "image";
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+export interface TypstLayoutLink {
+  readonly t: "link";
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly to:
+    | { readonly url: string }
+    | { readonly page: number; readonly x: number; readonly y: number }
+    | { readonly id: string };
+}
+
+/**
+ * Where an element Typst can locate begins. Everything up to the `end` with
+ * the same `id` is its output.
+ */
+export interface TypstLayoutStart {
+  readonly t: "start";
+  /** Element name, such as `heading` or `par`. */
+  readonly elem: string;
+  readonly id: string | null;
+  readonly x: number;
+  readonly y: number;
+  /**
+   * The element's fields as Typst resolved them: `none` as `null`, content
+   * as `{ elem, text }`, other values as JSON or their Typst representation.
+   */
+  readonly fields: Readonly<Record<string, unknown>>;
+  /** Of an `equation`: its body with everything in it. */
+  readonly math?: TypstLayoutFormula;
+}
+
+/**
+ * An element of a formula. Its fields are as those of `start`, but content in
+ * them is a `TypstLayoutFormula` too; a `styled` node has the styles it sets.
+ */
+export interface TypstLayoutFormula {
+  readonly elem: string;
+  readonly fields: Readonly<Record<string, unknown>>;
+}
+
+export interface TypstLayoutEnd {
+  readonly t: "end";
+  readonly id: string;
+}
+
+export interface LayoutResult {
+  readonly layout: TypstLayout;
+  /** The adapter's raw JSON output. */
+  readonly raw: string;
+  readonly warnings: readonly TypstLayoutDiagnostic[];
+  readonly process: TypstProcessResult;
+  readonly compilerVersion: string;
+  readonly adapter: LayoutAdapterInfo;
+}
+
 export interface TypstClient {
   readonly executable: string;
   readonly executableSource: ExecutableSource;
@@ -820,4 +977,16 @@ export interface TypstClient {
   watch(options: WatchOptions): Promise<TypstWatchHandle>;
   /** Produce a structured diagnosis of the current executable and environment. */
   diagnose(): Promise<DiagnoseReport>;
+  /**
+   * The layout adapter for the client's compiler. Rejects with
+   * `TypstLayoutUnavailableError` when there is none for its exact release.
+   */
+  layoutAdapter(): Promise<LayoutAdapterInfo>;
+  /**
+   * Lay a document out and read back its pages: every run of text with its
+   * font, size and colour, shapes, images, links, and where each element
+   * starts and ends. Needs the layout adapter for the compiler's exact
+   * release; without one it rejects with `TypstLayoutUnavailableError`.
+   */
+  layout(input: CompileInput, options?: LayoutOptions): Promise<LayoutResult>;
 }
