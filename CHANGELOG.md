@@ -7,6 +7,8 @@ separate compatibility checkpoints.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-31
+
 ### Added
 
 - `layout(input, options?)` returns the pages Typst laid out: positioned
@@ -122,6 +124,7 @@ First public release. The public contract is frozen in
   destination only after a successful compile; unrelated files are never
   deleted.
 
-[Unreleased]: https://github.com/flukxr/typst-api/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/flukxr/typst-api/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/flukxr/typst-api/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/flukxr/typst-api/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/flukxr/typst-api/releases/tag/v1.0.0
